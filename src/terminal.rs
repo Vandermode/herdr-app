@@ -211,6 +211,7 @@ pub struct TerminalView {
     pub link_handlers: Rc<RefCell<links::Handlers>>,
     /// The link under the pointer while the link modifier is held.
     link: Option<LinkTarget>,
+    hover_spans: vt::Spans,
     link_cache: LinkCache,
     link_generation: Arc<AtomicU64>,
     link_resolver: Option<Task<()>>,
@@ -411,6 +412,7 @@ impl TerminalView {
             cwd: None,
             link_handlers: Rc::default(),
             link: None,
+            hover_spans: Vec::new(),
             link_cache: LinkCache::default(),
             link_generation: Arc::new(AtomicU64::new(0)),
             link_resolver: None,
@@ -1252,6 +1254,8 @@ impl TerminalView {
     }
 
     fn scroll(&mut self, ev: &ScrollEvent, _w: &mut Window, cx: &mut Context<Self>) {
+        self.hover_spans.clear();
+        self.grid.borrow_mut().hover = None;
         cx.stop_propagation();
         let mut g = self.grid.borrow_mut();
         let steps = scroll_delta_steps(&mut self.scrolled, ev.delta, ev.touch_phase, g.cell, g.vt.cols, g.vt.rows, crate::settings::get().terminal_scroll_speed);
@@ -1358,6 +1362,26 @@ impl TerminalView {
     /// The pointer is over the pane: pressing or letting go of the link key redraws it.
     pub fn hovered(&self) -> bool {
         self.grid.borrow().hover.is_some()
+    }
+
+    // Deliberately separate from click resolution. Give mouse-aware programs
+    // their regular left click, and leave plain terminal selection untouched.
+    fn preview_hover(&self, pos: Point<Pixels>) -> vt::Spans {
+        let g = self.grid.borrow();
+        let (x,y) = local(&g, pos);
+        let (mut col, row) = ((x / f32::from(g.cell.width)) as u16, (y / f32::from(g.cell.height)) as u16);
+        let Some((cells, _, _)) = g.painted.get(row as usize) else { return vec![] };
+        if crate::settings::get().terminal_rtl
+            && let Some(visual) = bidi_row(cells)
+            && let Some(&logical) = visual.map.get(col as usize)
+        {
+            col = logical as u16;
+        }
+        if g.vt.mouse_tracking() && let Some(span) = styled_link_span(cells, row, col) {
+            return vec![span];
+        }
+        let Some(hit) = g.vt.link_at(col, row, |text, at, _| links::find(text, at)) else { return vec![] };
+        if links::hoverable(&hit.target, &self.link_handlers.borrow()) { hit.spans } else { vec![] }
     }
 
     fn link_query(&self, pos: Point<Pixels>) -> (Option<(LinkTarget, vt::Spans)>, LinkQuery) {
@@ -1853,6 +1877,28 @@ fn mouse_mods(m: Modifiers) -> GhosttyMods {
         mods |= GHOSTTY_MODS_CTRL as GhosttyMods;
     }
     mods
+}
+
+// Codex draws file labels as underlined text, without an OSC 8 URL.
+// Account for double-width characters and trailing underline fill.
+fn styled_link_span(cells: &[vt::Cell], row: u16, col: u16) -> Option<(u16,u16,u16)> {
+    let mut x = col as usize;
+    if x > 0 && cells.get(x-1)?.wide { x -= 1; }
+    let c = cells.get(x)?;
+    c.underline?;
+    let matches = |i: usize| {
+        let i = if i > 0 && cells[i-1].wide { i-1 } else { i };
+        cells[i].underline == c.underline && cells[i].fg == c.fg
+    };
+    let mut start = x;
+    let mut end = x;
+    while start > 0 && matches(start-1) { start -= 1; }
+    while end+1 < cells.len() && matches(end+1) { end += 1; }
+    while start <= end && cells[start].text.trim().is_empty() { start += 1; }
+    while end >= start && cells[end].text.trim().is_empty() && !(end > 0 && cells[end-1].wide) {
+        end = end.checked_sub(1)?;
+    }
+    (start <= x && x <= end).then_some((row, start as u16, end as u16))
 }
 
 fn link_mods(m: &Modifiers) -> bool {
@@ -3103,6 +3149,8 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, f
         let runs = visual_row(y as usize).map(|visual| bidi_visual_runs(&visual.map, x0, x1 - 1));
         for &(from, to) in runs.as_deref().unwrap_or(&[(x0, x1 - 1)]) {
             let line = Bounds::new(at(from, y as usize) + point(px(0.0), metrics.underline), size(cell.width * (to + 1 - from) as f32, metrics.underline_thickness));
+            let highlight = Bounds::new(at(from, y as usize), size(line.size.width, cell.height));
+            window.paint_quad(fill(snap_box(highlight), hsla(Rgb(70, 145, 255)).opacity(0.19)).corner_radii(px(3.0)));
             window.paint_quad(fill(snap_box(line), color));
         }
     }
@@ -3293,7 +3341,9 @@ impl Render for TerminalView {
         };
         let (link, spans) = found.unzip();
         self.link = link;
-        self.grid.borrow_mut().link_spans = spans.unwrap_or_default();
+        let spans = spans.unwrap_or_else(|| self.hover_spans.clone());
+        let pointing = !spans.is_empty();
+        self.grid.borrow_mut().link_spans = spans;
         let grid = self.grid.clone();
         let grid_paint = self.grid.clone();
         let fit_view = cx.entity().downgrade();
@@ -3347,12 +3397,13 @@ impl Render for TerminalView {
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.dropped(paths.paths().to_vec(), cx)))
             .on_drop(cx.listener(Self::dropped_from_mod))
             .on_scroll(cx.listener(Self::scroll))
-            .when(self.link.is_some(), |d| d.cursor_pointer())
+            .when(pointing, |d| d.cursor_pointer())
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 if !hovered {
                     this.grid.borrow_mut().hover = None;
                     this.clear_link_query();
-                    if this.link.is_some() {
+                    if this.link.is_some() || !this.hover_spans.is_empty() {
+                        this.hover_spans.clear();
                         cx.notify();
                     }
                 }
@@ -3412,8 +3463,26 @@ impl Render for TerminalView {
                 }
             }))
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
-                this.grid.borrow_mut().hover = Some(ev.position);
-                if link_mods(&ev.modifiers) || this.link.is_some() {
+                let changed = {
+                    let mut g = this.grid.borrow_mut();
+                    let cell = |p| {
+                        let (x, y) = local(&g, p);
+                        ((x / f32::from(g.cell.width)) as u16, (y / f32::from(g.cell.height)) as u16)
+                    };
+                    let changed = g.hover.map(cell) != Some(cell(ev.position));
+                    g.hover = Some(ev.position);
+                    changed
+                };
+                let mut repaint = false;
+                if ev.pressed_button.is_some() || this.selecting {
+                    repaint = !this.hover_spans.is_empty();
+                    this.hover_spans.clear();
+                } else if changed {
+                    let spans = this.preview_hover(ev.position);
+                    repaint = this.hover_spans != spans;
+                    this.hover_spans = spans;
+                }
+                if repaint || link_mods(&ev.modifiers) || this.link.is_some() {
                     cx.notify();
                 }
                 if !this.selecting && ev.pressed_button.is_none() {
@@ -3711,6 +3780,40 @@ mod tests {
     use super::{ScrollTarget, pages_to_lines, scroll_target, scroll_state_changed};
     use serde_json::{Value, json};
 
+    #[gpui::test]
+    fn hover_preview_links_without_a_modifier(cx: &mut gpui::TestAppContext) {
+        use gpui::*;
+        let view = cx.new(|cx| super::TerminalView::attach(crate::hc::offline(), "remote/t1".into(), (64, 6), cx));
+        view.update(cx, |view, _| {
+            let rules: Vec<crate::links::Rule> = serde_json::from_value(json!([{"kind":"file","pattern":"(?i)[.](md|pdf)$"}])).unwrap();
+            view.link_handlers.borrow_mut().push(("viewer".into(), rules.into()));
+            {
+                let mut g = view.grid.borrow_mut();
+                g.vt.write(b"./plot.pdf  ./data.bin\r\n\x1b]8;;file:///tmp/test.md\x1b\\Open MD\x1b]8;;\x1b\\\r\n");
+                g.vt.write("\x1b[?1000h\x1b[4;34m单页 AFM 清单\x1b[0m | Other".as_bytes());
+                g.painted = g.vt.frame().rows.into_iter().map(|row| (row,vec![],None)).collect();
+            }
+            let at = |x: f32, y: f32| view.preview_hover(point(px(9.0 * x + 1.0),px(18.0 * y + 1.0)));
+            assert_eq!(at(4.,0.), vec![(0,0,9)]);
+            assert!(at(16.,0.).is_empty());
+            assert_eq!(at(2.,1.), vec![(1,0,6)]);
+            assert_eq!(at(1.,2.), vec![(2,0,12)]);
+            assert!(at(15.,2.).is_empty());
+        });
+    }
+
+    #[test]
+    fn hover_label_stops_at_separator_and_padding() {
+        use crate::vt::{Cell,Underline};
+        let label = |text: &str| Cell { text: text.into(), underline: Some(Underline::Single), ..Cell::default() };
+        let row = [label("A"), label(" "), Cell{wide:true,..label("图")}, Cell::default(), label(" "), Cell::default(), label("B")];
+        for x in 0..4 { assert_eq!(super::styled_link_span(&row, 4, x), Some((4,0,3))); }
+        assert_eq!(super::styled_link_span(&row, 4, 4), None);
+        assert_eq!(super::styled_link_span(&row, 4, 5), None);
+        assert_eq!(super::styled_link_span(&row, 4, 6), Some((4,6,6)));
+        assert_eq!(super::styled_link_span(&[label(" ")], 4, 0), None);
+    }
+
     #[test]
     fn scroll_refreshes_only_when_leaving_or_reaching_end_or_alternate_screen() {
         for (previous, current, changed) in [
@@ -3964,6 +4067,35 @@ mod tests {
             cx.simulate_mouse_move(end, Some(MouseButton::Left), Modifiers::default());
             cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
             assert!(!root.read_with(cx, |root, cx| root.text.read(cx).selected_text()).is_empty());
+        }
+    }
+
+    #[gpui::test]
+    fn hover_highlights_only_the_pointed_link_and_clears_on_exit(cx: &mut gpui::TestAppContext) {
+        use gpui::*;
+
+        struct Root(Entity<super::TerminalView>);
+        impl Render for Root {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().child(self.0.clone())
+            }
+        }
+        cx.update(gpui_base::init);
+        let (root, cx) = cx.add_window_view(|_, cx| Root(cx.new(|cx| {
+            let terminal = super::TerminalView::attach(crate::hc::offline(), "t1".into(), (40, 5), cx);
+            terminal.grid.borrow_mut().vt.write("\x1b[?1000h\x1b[4;34m单页 AFM 清单\x1b[0m · \x1b[4;34m文档\x1b[0m   text".as_bytes());
+            terminal
+        })));
+        cx.run_until_parked();
+        let at = |cx: &mut gpui::VisualTestContext, col: f32, row: f32| root.read_with(cx, |root, cx| {
+            let g = root.0.read(cx).grid.borrow();
+            point(g.origin.x + g.cell.width * (col + 0.25), g.origin.y + g.cell.height * (row + 0.5))
+        });
+        for (x, expected) in [(3., vec![(0,0,12)]), (17., vec![(0,16,19)]), (24., vec![])] {
+            let pos=at(cx,x,0.);
+            cx.simulate_mouse_move(pos,None,Modifiers::default());
+            cx.run_until_parked();
+            root.read_with(cx, |root,cx| assert_eq!(root.0.read(cx).grid.borrow().link_spans,expected));
         }
     }
 

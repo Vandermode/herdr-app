@@ -2,6 +2,21 @@
 
 Herdr is a desktop app for terminals and coding agents. Keep work in spaces, see which agents need you, and leave terminals running when you close the window.
 
+## Herdr Preview for Apple silicon
+
+This fork highlights terminal hyperlinks, file paths covered by active link handlers,
+and underlined labels in mouse-aware apps such as Codex. Hovering needs no modifier
+and does no file I/O. Use a regular click on Codex links or Command-click on terminal paths.
+
+Install [the matching Reader and layout](https://github.com/Vandermode/herdr-setup) first.
+With the Rust and Zig versions in [Build from source](#build-from-source), run
+`scripts/install-preview-macos` from this checkout. Quit Herdr and open **Herdr Preview**.
+Both use the same profile and core. The locally signed preview build has no official
+auto-updater. Rebuild it for new versions or switch back to the original Herdr.app.
+
+Test with `cargo test --release --locked --bin herdr-app hover_` and
+`cargo test --release --locked --bin herdr-app link`.
+
 ## Install
 
 ### Linux and macOS

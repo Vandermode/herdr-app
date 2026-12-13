@@ -354,6 +354,15 @@ impl TryFrom<RuleSpec> for Rule {
     }
 }
 
+/// Passive hover never probes the filesystem or starts a resolver.
+pub fn hoverable(raw: &str, active: &Handlers) -> bool {
+    if has_scheme(raw) {
+        return true;
+    }
+    let path = without_suffix(raw, true);
+    active.iter().any(|(_, rules)| rules.iter().any(|r| r.kind == Kind::File && r.pattern.is_match(path)))
+}
+
 pub type Handlers = Vec<(String, std::rc::Rc<[Rule]>)>;
 
 #[derive(Clone, Debug, PartialEq)]

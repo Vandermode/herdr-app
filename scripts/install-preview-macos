@@ -1,0 +1,51 @@
+#!/bin/bash
+# Build a separate application bundle while keeping the official installation intact.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ "$(uname -s)-$(uname -m)" == Darwin-arm64 ]] || { echo "Requires Apple silicon macOS" >&2; exit 1; }
+base="${HERDR_OFFICIAL_APP:-$HOME/Applications/Herdr.app}"
+if [[ ! -d "$base" && -d /Applications/Herdr.app ]]; then base=/Applications/Herdr.app; fi
+test -f "$base/Contents/Info.plist" || { echo "Install Herdr.app first." >&2; exit 1; }
+dest="${HERDR_PREVIEW_DEST:-$HOME/Applications}/Herdr Preview.app"
+mkdir -p "$(dirname "$dest")"
+if [[ -e "$dest" ]]; then
+  id=$(plutil -extract CFBundleIdentifier raw "$dest/Contents/Info.plist")
+  [[ "$id" == dev.vandermode.herdr.preview ]] || { echo "Unrecognized app at $dest" >&2; exit 1; }
+fi
+if [[ $# == 0 ]]; then
+  git submodule update --init --depth 1 vendor/ghostty
+  CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_OPT_LEVEL=2 \
+    cargo build --release --locked
+  binary="${CARGO_TARGET_DIR:-target}/release/herdr-app"
+elif [[ $# == 2 && "$1" == --binary ]]; then
+  binary="$2"
+else
+  echo "Usage: scripts/install-preview-macos [--binary path-to-local-build]" >&2; exit 1
+fi
+version=$("$binary" --version | awk '{print $2}')
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+tmp=$(mktemp -d "$(dirname "$dest")/.herdr-preview.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+stage="$tmp/Herdr Preview.app"
+mkdir -p "$stage/Contents/MacOS" "$stage/Contents/Resources"
+cp "$binary" "$stage/Contents/MacOS/Herdr"
+cp assets/icons/Herdr.icns LICENSE THIRD-PARTY-NOTICES "$stage/Contents/Resources/"
+plist="$stage/Contents/Info.plist"
+cp "$base/Contents/Info.plist" "$plist"
+plutil -replace CFBundleIdentifier -string dev.vandermode.herdr.preview "$plist"
+plutil -replace CFBundleDisplayName -string 'Herdr Preview' "$plist"
+plutil -replace CFBundleName -string 'Herdr Preview' "$plist"
+plutil -replace CFBundleShortVersionString -string "$version" "$plist"
+plutil -replace CFBundleVersion -string "$version" "$plist"
+codesign --force --sign - "$stage"
+codesign --verify --deep --strict "$stage"
+if [[ -d "$dest" ]]; then
+  backup="$dest.backup.$(date +%s).$$"
+  mv "$dest" "$backup"
+  echo "Saved previous preview build at $backup"
+fi
+if ! mv "$stage" "$dest"; then
+  if [[ -n "${backup:-}" ]]; then mv "$backup" "$dest"; fi
+  exit 1
+fi
+echo "Installed $dest. Quit Herdr before opening Herdr Preview."
