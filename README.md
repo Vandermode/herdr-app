@@ -9,7 +9,9 @@ directly in the terminal. Only complete, visible blocks are rendered. Resizing
 and scrolling leave the terminal grid intact. Selecting or searching the
 equation reveals the original TeX, which is also what copying and `hc read`
 return. Unsupported expressions and blocks without enough room stay as text.
-The renderer runs locally with embedded fonts. It has no TeX subprocess.
+Labeled arrows such as `A \xrightarrow{\text{encode}} B` and chains of these
+arrows are supported. Hovering an unrelated file link leaves the equations
+in place. The renderer runs locally with embedded fonts. It has no TeX subprocess.
 
 With [Reader](https://github.com/Vandermode/herdr-reader), click **∑ Source**
 or **∑ Render** in the pane header to switch all Codex panes in place. Set

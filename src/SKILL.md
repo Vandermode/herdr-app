@@ -6,7 +6,8 @@ what the person sees. For starting, reading, messaging, waiting on or cleaning
 up agents and programs, read `hc --skill` and use hc.
 Your terminal address is `$HC_TERMINAL_ID`; it is not a pane ID.
 
-In this desktop build, Codex display equations can appear typeset in place.
+In this desktop build, Codex display equations can appear typeset in place,
+including arrows with text above or below them, such as `\xrightarrow[n]{k}`.
 `hc read` and terminal selections retain the original TeX. The local
 `terminal_math` setting controls painting, including for remote Codex panes.
 

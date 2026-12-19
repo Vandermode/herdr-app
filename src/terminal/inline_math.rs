@@ -280,7 +280,14 @@ fn math_only(s: &str) -> bool {
                     | "bigcup" | "bigcap" | "land" | "lor" | "neg" | "setminus" | "wedge" | "vee"
                     | "langle" | "rangle" | "vert" | "Vert" | "lvert" | "rvert" | "lVert" | "rVert"
                     | "lfloor" | "rfloor" | "lceil" | "rceil" | "lbrace" | "rbrace" | "mid" | "parallel" | "perp"
-                    | "rightarrow" | "leftarrow" | "longrightarrow" | "leftrightarrow" | "Rightarrow"
+                    | "rightarrow" | "leftarrow" | "leftrightarrow" | "Rightarrow" | "Leftarrow"
+                    | "longrightarrow" | "longleftarrow" | "longleftrightarrow" | "longmapsto"
+                    | "Longrightarrow" | "Longleftarrow" | "Longleftrightarrow" | "uparrow" | "downarrow"
+                    | "xleftarrow" | "xrightarrow" | "xLeftarrow" | "xRightarrow" | "xleftrightarrow" | "xLeftrightarrow"
+                    | "xhookleftarrow" | "xhookrightarrow" | "xmapsto" | "xlongequal"
+                    | "xrightharpoondown" | "xrightharpoonup" | "xleftharpoondown" | "xleftharpoonup"
+                    | "xrightleftharpoons" | "xleftrightharpoons" | "xtwoheadrightarrow" | "xtwoheadleftarrow"
+                    | "xtofrom" | "xrightleftarrows" | "xrightequilibrium" | "xleftequilibrium"
                     | "Leftrightarrow" | "to" | "mapsto" | "iff" | "implies" | "oplus" | "otimes" | "odot"
                     | "ast" | "dagger" | "star" | "bullet" | "angle" | "degree" | "quad" | "qquad" | "enspace"
                     | "begin" | "end"
@@ -422,6 +429,39 @@ mod tests {
     }
 
     #[test]
+    fn inline_math_renders_a_chain_of_labeled_arrows() {
+        let f = frame(
+            r"  Before
+  \[
+  \epsilon(x,y,z)
+  \xrightarrow{\text{encode input}}
+  M_\ell
+  \xrightarrow{\text{apply the next operation}}
+  E_{\ell+1}
+  \xrightarrow{\text{output}}
+  J
+  \]
+  After",
+        );
+        let found = blocks(&f);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].rows, 1..10);
+        let raster = render(&found[0].formula, 23).unwrap();
+        let (w, h) = raster.fit(1100., 180., 23.).unwrap();
+        assert!(w > 400. && h > 25.);
+        assert_eq!(line(&f.rows[3]).as_deref(), Some(r"\xrightarrow{\text{encode input}}"));
+        for name in [
+            "xleftarrow", "xrightarrow", "xLeftarrow", "xRightarrow", "xleftrightarrow", "xLeftrightarrow",
+            "xhookleftarrow", "xhookrightarrow", "xmapsto", "xlongequal", "xrightharpoondown", "xrightharpoonup",
+            "xleftharpoondown", "xleftharpoonup", "xrightleftharpoons", "xleftrightharpoons", "xtwoheadrightarrow",
+            "xtwoheadleftarrow", "xtofrom", "xrightleftarrows", "xrightequilibrium", "xleftequilibrium",
+        ] {
+            let formula = Formula { tex: format!(r"A \{name}[n]{{k}} B"), ink: Rgb(0, 0, 0) };
+            assert!(render(&formula, 23).is_some(), "{name}");
+        }
+    }
+
+    #[test]
     fn inline_math_restores_a_command_broken_by_a_soft_wrap() {
         let f = frame("\\[\n\\sq\nrt{x}\n\\]");
         let found = scan(&f, |y| y == 1);
@@ -474,6 +514,9 @@ mod tests {
         for s in [
             r"\input{secret}",
             r"\href{url}{link}",
+            r"A\xrightarrow{\href{url}{link}}B",
+            r"\xrightarrow[\input{secret}]{k}",
+            r"\xunknown{test}",
             r"\def\a{\a}\a",
             r"\phantom{hidden}",
             r"\includegraphics{file}",

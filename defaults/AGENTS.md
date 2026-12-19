@@ -977,13 +977,14 @@ What's about the user, never a look:
   enable them in terminal fonts such as JetBrains Mono and Fira Code. The cursor
   and background changes (including selections) break ligatures so individual cells stay clear.
 - `terminal_rtl` reorders right-to-left text in terminal panes. Off by default.
-- `terminal_math` typesets complete `\[ … \]` and `$$ … $$` display equations
-  in Codex panes. On by default in the Vandermode desktop build. Select the
-  rows to see or copy the original TeX. Incomplete or unsupported blocks
-  stay as text. This affects painting only. Core reads always return text.
   Programs that already reorder RTL text, such as terminal Emacs, will show it
   reversed. RTL columns separated by spaces can swap, and some Arabic letters
   may stay disconnected.
+- `terminal_math` typesets complete `\[ … \]` and `$$ … $$` display equations
+  in Codex panes, including labeled arrows such as `\xrightarrow{\text{encode}}`.
+  On by default in the Vandermode desktop build. Select the rows to see or
+  copy the original TeX. Incomplete or unsupported blocks stay as text.
+  This affects painting only. Core reads always return text.
 - `theme`: a theme name or `{light, dark}`; used where the layout sets none.
   The theme picker overrides any layout and stays on that layout.
 - `colors`: theme color overrides (`{"accent":"#ff8800"}`), with the same

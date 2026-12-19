@@ -2967,9 +2967,18 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, f
     g.images.retain(|k, _| keep.contains(k));
     let link_spans = g.link_spans.clone();
     let marked = g.marked.clone();
-    let equations = if g.math.enabled && images.is_empty() && marked.is_none() && link_spans.is_empty() {
+    let equations = if g.math.enabled && marked.is_none() {
         let Grid { math, vt, .. } = &mut *g;
-        math.visible(&frame, vt, cell, window, cx)
+        let mut equations = math.visible(&frame, vt, cell, window, cx);
+        // Only revert rows that overlap a link highlight or a terminal image.
+        // Hovering a file path elsewhere must not toggle every equation.
+        equations.retain(|eq| {
+            let top = origin.y + cell.height * eq.rows.start as f32;
+            let bottom = origin.y + cell.height * eq.rows.end as f32;
+            !link_spans.iter().any(|&(y, _, _)| eq.rows.contains(&(y as usize)))
+                && !images.iter().any(|(_, b, _)| b.origin.y < bottom && b.origin.y + b.size.height > top)
+        });
+        equations
     } else {
         Vec::new()
     };
