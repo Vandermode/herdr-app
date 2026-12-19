@@ -1,0 +1,64 @@
+name: Desktop preview
+
+# Build the personal fork on demand. No tags or official update feed.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    if: github.repository == 'Vandermode/herdr-app'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-2022, platform: windows-x86_64, binary: herdr-app.exe }
+          - { runner: macos-15, platform: macos-aarch64, binary: herdr-app }
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "2"
+      BINARY: ${{ matrix.binary }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.95.0
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29
+        with:
+          version: 0.16.0
+      - if: runner.os == 'Windows'
+        run: echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
+      - name: Build preview without the official self-updater
+        run: cargo build --release --locked --bin herdr-app
+      - name: Test terminal rendering on the target platform
+        run: |
+          cargo test --release --locked --bin herdr-app inline_math
+          cargo test --release --locked --test notices
+          "target/release/$BINARY" --version
+      - name: Stage the tested binary and notices
+        run: |
+          mkdir preview
+          cp "target/release/$BINARY" LICENSE THIRD-PARTY-NOTICES preview/
+          cd preview
+          echo "$GITHUB_SHA" > REVISION
+          if command -v sha256sum >/dev/null; then
+            sha256sum "$BINARY" LICENSE THIRD-PARTY-NOTICES REVISION
+          else
+            shasum -a 256 "$BINARY" LICENSE THIRD-PARTY-NOTICES REVISION
+          fi | tee SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: herdr-preview-${{ matrix.platform }}
+          path: preview/
+          if-no-files-found: error

@@ -2507,7 +2507,9 @@ impl AppWindow {
         let cwd = self.cwds.get(addr).map(std::path::PathBuf::from);
         let record = self.live.get(addr);
         let to_program = record.and_then(|r| r.pointer("/labels/herdr.right-click")).and_then(Value::as_str) == Some("program");
-        view.update(cx, |v, _| {
+        let codex = record.and_then(|r| r.pointer("/program/key")).and_then(Value::as_str) == Some("codex");
+        view.update(cx, |v, cx| {
+            v.set_inline_math(codex, cx);
             v.cwd = cwd;
             v.link_handlers = self.link_handlers.clone();
             v.right_click_to_program = to_program;

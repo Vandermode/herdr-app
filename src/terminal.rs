@@ -2,6 +2,7 @@
 //! with GPUI, keys and mouse encoded by libghostty-vt and sent back.
 
 mod drag_paths;
+mod inline_math;
 
 use crate::hc::{Core, Stream};
 use crate::vt::{self, CursorShape, Rgb, Select, Vt};
@@ -149,6 +150,7 @@ struct ProgramPadding {
 
 /// What the canvas closures need, shared outside the entity so prepaint can resize.
 struct Grid {
+    math: inline_math::Math,
     padding: Option<ProgramPadding>,
     vt: Vt,
     fitted: (u16, u16),
@@ -395,6 +397,16 @@ fn track_mouse_button(buttons: &mut Vec<MouseButton>, action: GhosttyMouseAction
 }
 
 impl TerminalView {
+    pub(crate) fn set_inline_math(&mut self, codex: bool, cx: &mut Context<Self>) {
+        let enabled = codex && crate::settings::get().terminal_math
+            && crate::mods::shared("terminal.math.showSource").and_then(|v| v.as_bool()) != Some(true);
+        let mut g = self.grid.borrow_mut();
+        if g.math.enabled != enabled {
+            g.math.enabled = enabled;
+            cx.notify();
+        }
+    }
+
     /// Waits for pane layout before replay, bounded so an unpainted view still attaches.
     pub fn attach(core: Arc<Core>, address: String, size_hint: (u16, u16), cx: &mut Context<Self>) -> Self {
         let attach_deadline = cx.background_executor().now() + Duration::from_millis(100);
@@ -420,6 +432,7 @@ impl TerminalView {
             right_click_to_program: false,
             sending: Vec::new(),
             grid: Rc::new(RefCell::new(Grid {
+                math: Default::default(),
                 padding: None,
                 vt: Vt::new(size_hint.0.max(2), size_hint.1.max(1)),
                 fitted: (size_hint.0.max(2), size_hint.1.max(1)),
@@ -2954,6 +2967,12 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, f
     g.images.retain(|k, _| keep.contains(k));
     let link_spans = g.link_spans.clone();
     let marked = g.marked.clone();
+    let equations = if g.math.enabled && images.is_empty() && marked.is_none() && link_spans.is_empty() {
+        let Grid { math, vt, .. } = &mut *g;
+        math.visible(&frame, vt, cell, window, cx)
+    } else {
+        Vec::new()
+    };
     drop(g);
 
     window.paint_quad(fill(bounds, hsla(frame.bg).opacity(crate::settings::get().terminal_opacity)));
@@ -3074,7 +3093,20 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, f
             }
         }
     }
+    // Only omit glyphs once we have successfully drawn their replacement.
+    // The original cells remain authoritative for copy, search and input.
+    let mut equations = equations.into_iter().peekable();
+    let mut resume = 0;
     for (y, (_, ops, _)) in painted.iter().enumerate() {
+        if let Some(eq) = equations.next_if(|eq| eq.rows.start == y) {
+            let b = snap_box(Bounds::new(at(eq.col, y) + point(px(0.), eq.top), eq.size));
+            if window.paint_image(b, b, Corners::default(), eq.image, 0, false).is_ok() {
+                resume = eq.rows.end;
+            }
+        }
+        if y < resume {
+            continue;
+        }
         for op in ops {
             match op {
                 RowOp::Bg { .. } => {}

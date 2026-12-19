@@ -1281,6 +1281,10 @@ impl Vt {
         (unsafe { ghostty_terminal_grid_ref(self.term, p, &mut r) } == GHOSTTY_SUCCESS).then_some(r)
     }
 
+    pub(crate) fn viewport_wraps(&self, row: usize) -> bool {
+        row < self.rows as usize && self.grid_ref(GHOSTTY_POINT_TAG_VIEWPORT, 0, row as u32).is_some_and(|r| row_wraps(&r))
+    }
+
     /// The text and width of the cells of viewport row `row`, as the screen holds
     /// them now (not as last painted): enough to find where right-to-left text
     /// shows. A wide character's tail cell is empty.

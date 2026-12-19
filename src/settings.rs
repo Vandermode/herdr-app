@@ -391,6 +391,9 @@ pub struct Person {
     pub font_ligatures: bool,
     /// Reorder right-to-left text in terminal panes.
     pub terminal_rtl: bool,
+    /// Typeset complete display equations in Codex output without changing the grid.
+    #[serde(skip_serializing_if = "is_true")]
+    pub terminal_math: bool,
     /// Cell height multiplier, 0.8..2.
     pub terminal_line_height: f32,
     /// Cell width multiplier, 0.8..2.
@@ -494,6 +497,7 @@ impl Default for Person {
             font_weight_bold: None,
             font_ligatures: false,
             terminal_rtl: false,
+            terminal_math: true,
             terminal_line_height: 1.0,
             terminal_cell_width: 1.0,
             terminal_scroll_speed: 1.0,
@@ -526,6 +530,7 @@ pub struct Settings {
     pub font_weight_bold: u16,
     pub font_ligatures: bool,
     pub terminal_rtl: bool,
+    pub terminal_math: bool,
     /// Cell height multiplier, 0.8..2.
     pub terminal_line_height: f32,
     /// Cell width multiplier, 0.8..2.
@@ -588,6 +593,7 @@ impl Default for Settings {
             font_weight_bold: 700,
             font_ligatures: false,
             terminal_rtl: false,
+            terminal_math: true,
             terminal_line_height: 1.0,
             terminal_cell_width: 1.0,
             terminal_scroll_speed: 1.0,
@@ -634,6 +640,7 @@ impl Settings {
             font_weight_bold: look.font_weight_bold.or(person.font_weight_bold).unwrap_or(d.font_weight_bold),
             font_ligatures: person.font_ligatures,
             terminal_rtl: person.terminal_rtl,
+            terminal_math: person.terminal_math,
             terminal_line_height: look.terminal_line_height.unwrap_or(person.terminal_line_height).clamp(0.8, 2.0),
             terminal_cell_width: look.terminal_cell_width.unwrap_or(person.terminal_cell_width).clamp(0.8, 2.0),
             terminal_scroll_speed: look.terminal_scroll_speed.unwrap_or(person.terminal_scroll_speed).clamp(0.1, 5.0),
@@ -1106,6 +1113,16 @@ mod tests {
             assert_eq!(read_updates_setting(&path), expected, "{text:?}");
         }
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn inline_math_defaults_on_and_respects_opt_out() {
+        let person: Person = serde_json::from_str("{}").unwrap();
+        assert!(Settings::compose(&person, &crate::layout::Look::default(), true).terminal_math);
+        assert!(serde_json::to_value(&person).unwrap().get("terminal_math").is_none());
+        let person: Person = serde_json::from_str(r#"{"terminal_math":false}"#).unwrap();
+        assert!(!Settings::compose(&person, &crate::layout::Look::default(), false).terminal_math);
+        assert_eq!(serde_json::to_value(&person).unwrap()["terminal_math"], false);
     }
 
     #[test]

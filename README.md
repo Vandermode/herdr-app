@@ -2,13 +2,30 @@
 
 Herdr is a desktop app for terminals and coding agents. Keep work in spaces, see which agents need you, and leave terminals running when you close the window.
 
-## Herdr Preview for Apple silicon
+## Herdr Preview for Windows and Apple silicon
+
+In Codex, display equations between `\[ … \]` or `$$ … $$` are typeset
+directly in the terminal. Only complete, visible blocks are rendered. Resizing
+and scrolling leave the terminal grid intact. Selecting or searching the
+equation reveals the original TeX, which is also what copying and `hc read`
+return. Unsupported expressions and blocks without enough room stay as text.
+The renderer runs locally with embedded fonts. It has no TeX subprocess.
+
+With [Reader](https://github.com/Vandermode/herdr-reader), click **∑ Source**
+or **∑ Render** in the pane header to switch all Codex panes in place. Set
+`"terminal_math": false` in `settings.json` to disable this feature entirely.
+Run `cargo test --locked --bin herdr-app inline_math` for the rendering tests.
 
 This fork highlights terminal hyperlinks, file paths covered by active link handlers,
 and underlined labels in mouse-aware apps such as Codex. Hovering needs no modifier
 and does no file I/O. Use a regular click on Codex links or Command-click on terminal paths.
 
 Install [the matching Reader and layout](https://github.com/Vandermode/herdr-setup) first.
+For Windows x64, use the preview artifact from this fork's **Desktop preview**
+workflow or build `cargo build --release --locked --bin herdr-app`. Run the
+preview after quitting the original app. Keep the original for rollback.
+
+On Apple silicon, install the official app first.
 With the Rust and Zig versions in [Build from source](#build-from-source), run
 `scripts/install-preview-macos` from this checkout. Quit Herdr and open **Herdr Preview**.
 Both use the same profile and core. The locally signed preview build has no official

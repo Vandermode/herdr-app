@@ -43,6 +43,14 @@
   ],
   "components": [
     {
+      "name": "KaTeX fonts bundled by ratex-katex-fonts 0.1.16",
+      "source": "https://crates.io/crates/ratex-katex-fonts/0.1.16",
+      "files": [
+        "licenses/KaTeX-FONT_NOTICE.txt",
+        "licenses/KaTeX-OFL.txt"
+      ]
+    },
+    {
       "name": "Ghostty (libghostty-vt)",
       "source": "https://github.com/ghostty-org/ghostty/tree/291fd050b9e9c293c8adb6a140742649b7e42d3a",
       "files": [
