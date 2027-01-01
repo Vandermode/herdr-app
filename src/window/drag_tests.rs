@@ -185,3 +185,60 @@ fn divider_option_sizes(cx: &mut gpui::TestAppContext) {
     drag(cx, "panel");
     assert_eq!(super::read_state("test"), changed);
 }
+
+#[test]
+fn only_the_final_divider_position_resizes_terminals() {
+    in_own_process("divider_terminal_fit");
+}
+
+#[gpui::test]
+fn divider_terminal_fit(cx: &mut gpui::TestAppContext) {
+    use gpui::{Modifiers, MouseButton, VisualTestContext, point, px, size};
+    use serde_json::json;
+    if !running_alone("divider_terminal_fit") { return; }
+
+    let layout = json!({
+        "id":"split", "type":"row", "titlebar":"none",
+        "divider":{"width":1, "color":"border"},
+        "children":[
+            {"id":"context","type":"block","content":{"tab":"active"}},
+            {"id":"reader","type":"block","size":{"px":300},"content":{"mod":"divider-probe"}}
+        ]
+    });
+    let (view, cx) = open_window(cx, "divider-probe", "export default () => null;", layout);
+    cx.simulate_resize(size(px(1000.), px(500.)));
+    view.update_in(cx, |this, window, cx| {
+        this.folders.retain(|id, _| id == "divider-probe");
+        this.model = crate::model::Model::default();
+        this.model.add_space("space", "test", "/", super::Tab::new("ta", "", "a", "probe-a"));
+        this.model.add_tab("space", super::Tab::new("tb", "", "b", "probe-b"));
+        this.sync(window, cx);
+    });
+    let draw = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        // Even a pause long enough to normally fit hidden tabs is still a drag.
+        view.update_in(cx, |this, window, cx| {
+            this.fit_hidden_tabs(window, cx);
+            this.fit_hidden_tabs(window, cx);
+        });
+    };
+    let edge = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.bounds.borrow()["context"].right());
+    let dims = |cx: &mut VisualTestContext| view.read_with(cx, |this, cx| ["a", "b"].map(|p| this.terms[p].view.read(cx).dimensions()));
+    draw(cx);
+    let before = dims(cx);
+    let start = edge(cx);
+    let at = |dx| point(start + px(dx), px(120.));
+    cx.simulate_mouse_down(at(-1.), MouseButton::Left, Modifiers::default());
+    for dx in [-120., 65., -180.] {
+        cx.simulate_mouse_move(at(dx), MouseButton::Left, Modifiers::default());
+        draw(cx);
+        assert!((f32::from(edge(cx) - start) - dx).abs() < 2., "the reader must follow the pointer");
+        assert_eq!(dims(cx), before, "neither terminal should reflow during the drag");
+    }
+    cx.simulate_mouse_up(at(-180.), MouseButton::Left, Modifiers::default());
+    draw(cx);
+    let after = dims(cx);
+    assert_eq!(after[0], after[1]);
+    assert!(after[1].0 < before[1].0);
+    assert_eq!(after[1].1, before[1].1);
+}

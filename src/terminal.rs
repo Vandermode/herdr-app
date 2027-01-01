@@ -154,6 +154,8 @@ struct Grid {
     padding: Option<ProgramPadding>,
     vt: Vt,
     fitted: (u16, u16),
+    /// Last painted canvas in logical pixels, including terminal padding.
+    viewport: Option<Size<Pixels>>,
     size_control: bool,
     leads: Option<bool>,
     core: Arc<Core>,
@@ -436,6 +438,7 @@ impl TerminalView {
                 padding: None,
                 vt: Vt::new(size_hint.0.max(2), size_hint.1.max(1)),
                 fitted: (size_hint.0.max(2), size_hint.1.max(1)),
+                viewport: None,
                 size_control: core.supports_size_control(),
                 leads: None,
                 core: core.clone(),
@@ -824,6 +827,10 @@ impl TerminalView {
 
     pub(crate) fn program_background(&self) -> Option<Rgb> {
         self.grid.borrow().padding.as_ref().and_then(|padding| padding.background)
+    }
+
+    pub(crate) fn viewport(&self) -> Option<Size<Pixels>> {
+        self.grid.borrow().viewport
     }
 
     /// The window puts this terminal on screen in the frame it's building.
@@ -3535,6 +3542,7 @@ impl Render for TerminalView {
                     move |bounds, window, _cx| {
                         let (cols, rows) = grid_size(bounds.size, cell);
                         let mut grid = grid.borrow_mut();
+                        grid.viewport = Some(bounds.size);
                         grid.fit(cols, rows, cell, window.scale_factor());
                         let foreign = grid.show_fit();
                         if show_fit != foreign {

@@ -4595,6 +4595,7 @@ impl AppWindow {
             if active {
                 self.sync(window, cx);
             } else {
+                self.finish_divider_drag(window, cx);
                 self.looked.clear();
             }
             // Tell mods now: render publishes window() too, but a mod it refreshes
@@ -5116,7 +5117,7 @@ impl AppWindow {
                                 cx.notify();
                             }
                         }))
-                        .child(shown_terminal(&t.view, cx))
+                        .child(shown_terminal(&t.view, self.drag.is_some(), cx))
                         .into_any_element()
                 }
                 None => div().into_any_element(),
@@ -5124,7 +5125,7 @@ impl AppWindow {
             Content::Mod { .. } => self.render_slot(&n.id, cx),
             Content::Agent { .. } => match self.shown_agent() {
                 Some(addr) => match self.agent_view(&n.id, &addr) {
-                    Some(t) => div().size_full().child(shown_terminal(&t.view, cx)).into_any_element(),
+                    Some(t) => div().size_full().child(shown_terminal(&t.view, self.drag.is_some(), cx)).into_any_element(),
                     None => div().into_any_element(),
                 },
                 None => div()
@@ -5705,8 +5706,16 @@ pub(crate) fn cached<V: Render>(view: &Entity<V>) -> AnyElement {
     view.clone().cached(StyleRefinement::default().size_full()).into_any_element()
 }
 
-pub(crate) fn shown_terminal(view: &Entity<TerminalView>, cx: &App) -> AnyElement {
-    view.read(cx).mark_shown();
+fn shown_terminal(view: &Entity<TerminalView>, dragging: bool, cx: &App) -> AnyElement {
+    let terminal = view.read(cx);
+    terminal.mark_shown();
+    // Keep live output at the last grid size while the pane clips it. Sending
+    // every intermediate width to the PTY makes full-screen TUIs clear and
+    // redraw repeatedly. On release the normal layout fits the final size.
+    if dragging && let Some(size) = terminal.viewport() {
+        let style = StyleRefinement::default().flex_none().w(size.width).h(size.height);
+        return view.clone().cached(style).into_any_element();
+    }
     cached(view)
 }
 

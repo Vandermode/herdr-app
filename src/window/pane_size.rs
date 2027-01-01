@@ -291,6 +291,8 @@ impl AppWindow {
     /// redraw. Once the window settles (the same at two ticks), they are sized as their
     /// panes would be, so the programs redraw out of sight.
     pub(super) fn fit_hidden_tabs(&mut self, window: &Window, cx: &App) {
+        // A pause with the pointer held down is not a settled window.
+        if self.drag.is_some() { return; }
         let Some((_, area)) = self.context_area() else { return };
         let cell = crate::terminal::cell_size(window);
         let now = (area, cell);
